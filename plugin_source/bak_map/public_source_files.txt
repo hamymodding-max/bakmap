@@ -1,0 +1,34 @@
+# Source files of the public (runtime-only) bak_map_kcse.dll, built by `tools\bak_map\build_plugin.bat public`.
+# Paths are relative to the tools/ folder; the package ships them under plugin_source/ with the same layout.
+# One path per line, '#' starts a comment. tools/bak_map/plugin_stamp.py hashes the .c/.cpp/.h/.bat entries
+# (in sorted path order) into the build stamp embedded in the DLL.
+#
+# plugin (compiled)
+bak_map/kcse_plugin.cpp
+bak_map/bak_map.c
+bak_map/palette.c
+bak_map/palette_npc.c
+bak_map/browser.c
+bak_map/browser_usable.c
+bak_map/statusbar.c
+bak_map/img.cpp
+# plugin (headers)
+bak_map/bak_map_core.h
+bak_map/bak_palette.h
+bak_map/bak_image.h
+bak_map/bak_theme.h
+bak_map/engine_defs.h
+# build + stamp + licence
+bak_map/build_plugin.bat
+bak_map/plugin_stamp.py
+bak_map/public_source_files.txt
+bak_map/LICENSE_PLUGIN.md
+# libKCD2 by JerryYOJ (GPLv3), the seven headers kcse_plugin.cpp includes, and its licence
+libKCD2/LICENSE
+libKCD2/include/KCSE/KCSEAPI.h
+libKCD2/include/crysystem/ScriptAnyValue.h
+libKCD2/include/crysystem/SUserFunctionDesc.h
+libKCD2/include/crysystem/functor.h
+libKCD2/include/Offsets/vtables/IScriptSystem.h
+libKCD2/include/Offsets/vtables/IScriptTable.h
+libKCD2/include/Offsets/vtables/IFunctionHandler.h
