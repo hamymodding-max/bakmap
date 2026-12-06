@@ -5,6 +5,7 @@
 #
 # plugin (compiled)
 bak_map/kcse_plugin.cpp
+bak_map/bak_log.cpp
 bak_map/bak_map.c
 bak_map/palette.c
 bak_map/palette_npc.c
@@ -14,6 +15,7 @@ bak_map/statusbar.c
 bak_map/img.cpp
 # plugin (headers)
 bak_map/bak_map_core.h
+bak_map/bak_log.h
 bak_map/bak_palette.h
 bak_map/bak_image.h
 bak_map/bak_theme.h

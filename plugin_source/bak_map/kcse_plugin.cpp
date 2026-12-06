@@ -13,6 +13,8 @@
 //           bakMap.probe(x, y, z, radius) -> number (full listing -> result file)
 //           bakMap.job(line) -> number (raw job line, e.g. "remove brush <mesh> x y z")
 //           bakMap.hidden() -> number (nodes hidden this session)
+//           bakMap.log(line) -> number (1 = written to <game folder>\become_a_knight.log, bak_log.cpp)
+//           bakMap.logPath() -> string (that file's full path)
 
 #include <windows.h>
 #include <cstdio>
@@ -28,6 +30,7 @@
 #include "Offsets/vtables/IFunctionHandler.h"
 
 #include "bak_map_core.h"
+#include "bak_log.h"
 
 using Offsets::IFunctionHandler;
 using Offsets::IScriptSystem;
@@ -80,6 +83,15 @@ static int LuaHide(IFunctionHandler* pH)
         return OkStr(pH, "usage: bakMap.hide(mesh, x, y, z)");
     return OkNum(pH, (float)bak_core_hide(mesh, x, y, z));
 }
+
+// the mod's own log (bak_log.cpp): the Lua bootstrap routes every "[BAK..." line here instead of kcd.log
+static int LuaLog(IFunctionHandler* pH)
+{
+    const char* s = nullptr;
+    if (!ArgStr(pH, 1, s)) return OkNum(pH, 0.0f);
+    return OkNum(pH, (float)bak_log_line(s));
+}
+static int LuaLogPath(IFunctionHandler* pH) { return OkStr(pH, bak_log_path()); }
 
 static int LuaRestore(IFunctionHandler* pH)
 {
@@ -572,6 +584,8 @@ static void Publish()
     RegisterFn("closePalette", "",                functor(&LuaClosePalette));
     RegisterFn("openNpcPalette", "",              functor(&LuaOpenNpcPalette));
     RegisterFn("closeNpcPalette", "",             functor(&LuaCloseNpcPalette));
+    RegisterFn("log", "sLine",                    functor(&LuaLog));
+    RegisterFn("logPath", "",                     functor(&LuaLogPath));
 
     g_ss->SetGlobalAny("bakMap", ScriptAnyValue(g_bakMap));
 }
@@ -679,6 +693,7 @@ static void Tick()
         bak_core_note("task: first tick (published=%d editMode=%d)", g_published ? 1 : 0,
                       bak_core_edit_mode());
     DevModeHotkey();
+    bak_log_tick();              // the mod log copies new kcd.log lines (build, mods, save loads, errors), twice a second
     TickWorkGuarded();
     // KCSE AddTask is ONE-SHOT for us (measured: "first tick" logged, nothing
     // after, while MCM's own plugin re-arms its task the same way) — so re-queue
