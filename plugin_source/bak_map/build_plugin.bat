@@ -30,7 +30,7 @@ set IMG=third_party\imgui
 cl /nologo /std:c++17 /O2 /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS %DEFS% ^
    /I "%~dp0." /I "%~dp0..\libKCD2\include" ^
    /Fo%OUTDIR%\plugin\ ^
-   /LD kcse_plugin.cpp bak_log.cpp palette.c browser.c browser_usable.c palette_npc.c statusbar.c img.cpp bak_map.c ^
+   /LD kcse_plugin.cpp bak_log.cpp palette.c browser.c browser_usable.c palette_npc.c statusbar.c img.cpp bak_map.c bak_addrlib.c ^
    /link /OUT:%OUTDIR%\bak_map_kcse.dll user32.lib gdi32.lib comctl32.lib uxtheme.lib gdiplus.lib
 if errorlevel 1 (
   echo BAK_PLUGIN_FAILED

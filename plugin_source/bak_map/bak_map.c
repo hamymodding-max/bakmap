@@ -8,8 +8,8 @@
 //   bak_map_render_node <x> <y> <z> <dx> <dy> <dz>   ray -> render-node info
 //   bak_map_remove <brush|vegetation> <mesh> <x> <y> <z>   hide level geometry
 //   bak_map_restore <id>             unhide a removed level object
-// Interface acquisition: WHGame.dll base + gEnv static (rva 0x492d800) +
-// member offsets in engine_defs.h (measured).
+// Interface acquisition: WHGame.dll base + gEnv static + vtable RVAs, all by id from KCSE's address library
+// (bak_addrlib.c, PR-6: any store), members found by vtable scan (engine_defs.h).
 // ============================================================================
 #include <windows.h>
 #include <stdarg.h>
@@ -19,6 +19,7 @@
 #include <math.h>
 
 #include "engine_defs.h"
+#include "bak_log.h"
 
 // ---- %TEMP%\<name>: every scratch / diagnostic file of the plugin lives in the user's temp folder ----------
 // (resolved once per buffer; falls back to the working directory when Windows reports no temp path)
@@ -36,7 +37,7 @@ static const char *bak_tmp_path(char *buf, size_t n, const char *name)
 
 // ---- resolved engine entries (filled once at init) -------------------------
 static uintptr_t g_whgame_base = 0;   // WHGame.dll module base
-static unsigned char *g_gEnv = NULL;  // live SSystemGlobalEnvironment (rva 0x492d800)
+static unsigned char *g_gEnv = NULL;  // live SSystemGlobalEnvironment (address-library id BAK_ID_GENV)
 static void *g_pConsole = NULL;       // found by vtable scan (BAKMAP_VT_ICONSOLE)
 static void *g_p3DEngine = NULL;      // BAKMAP_VT_I3DENGINE
 static void *g_pEntitySys = NULL;     // BAKMAP_VT_IENTITYSYSTEM
@@ -86,6 +87,17 @@ static BOOL ResolveEngine(void)
     HMODULE wh = GetModuleHandleW(L"WHGame.dll");
     if (!wh) return FALSE;
     g_whgame_base = (uintptr_t)wh;
+    // PR-6: the addresses of this store's build (Steam, GOG, Epic) - read once, the verdict goes to the mod log
+    static int addrLogged = 0;
+    int addrOk = bak_addr_load(g_whgame_base);
+    if (!addrLogged) {
+        addrLogged = 1;
+        char line[600];
+        _snprintf(line, sizeof(line), "[bakMap] %s", bak_addr_status());
+        line[sizeof(line) - 1] = 0;
+        bak_log_line(line);
+    }
+    if (!addrOk || !BAKMAP_GENV_RVA) return FALSE;
     g_gEnv = (unsigned char *)(g_whgame_base + BAKMAP_GENV_RVA);
 
     // self-calibration: identify members by their vtable pointer (runtime-safe)
@@ -111,10 +123,10 @@ static BOOL ResolveEngine(void)
             { BAKMAP_VT_ISCRIPTSYSTEM,  "IScriptSystem" },
             { BAKMAP_VT_IPHYSICALWORLD, "IPhysicalWorld" },
             { BAKMAP_VT_IRENDERNODE,    "IRenderNode" },
-            { 0x3dfc008u, "CD3D9Renderer" },
-            { 0x3a6ccd0u, "CTimer" },
-            { 0x3b27c30u, "CLog" },
-            { 0x4078f18u, "CDXInput" },
+            { BAKMAP_VT_IRENDERER,      "CD3D9Renderer" },
+            { bak_addr_rva(BAK_ID_VT_CTIMER),   "CTimer" },
+            { bak_addr_rva(BAK_ID_VT_CLOG),     "CLog" },
+            { bak_addr_rva(BAK_ID_VT_CDXINPUT), "CDXInput" },
         };
         fprintf(f, "whbase=%p gEnv=%p\n", (void *)g_whgame_base, (void *)g_gEnv);
         for (size_t off = 0; off < BAKMAP_GENV_SIZE; off += 8) {
@@ -780,8 +792,8 @@ static int RestoreLevelObject(const char *mesh, float x, float y, float z)
 
 // ---- in-world editor preview: engine debug-draw (aux geom) -----------------
 // Certified in the resolve table:
-//   IRenderer::GetIRenderAuxGeom slot 199 (vtable 0x3dfc008)
-//   IRenderAuxGeom::SetRenderFlags slot 1, DrawLine slot 8 (vtable 0x3be6808)
+//   IRenderer::GetIRenderAuxGeom slot 199 (vtable id BAK_ID_VT_IRENDERER)
+//   IRenderAuxGeom::SetRenderFlags slot 1, DrawLine slot 8 (vtable id BAK_ID_VT_IAUXGEOM)
 // Vec3 = 3 floats, ColorB = 4 bytes (stock CryEngine layout). The result is real
 // in-game wireframes: red = what a keypress would delete, green = prop ghost.
 typedef void* (__fastcall *fn_GetAuxGeom)(void *renderer);

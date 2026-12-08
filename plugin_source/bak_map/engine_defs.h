@@ -6,9 +6,10 @@
 #pragma once
 #include <windows.h>
 #include <stdint.h>
+#include "bak_addrlib.h"   // PR-6: every engine address comes from KCSE's address library (any store)
 
 // ---- WHGame.dll statics / functions ----------------------------------------
-#define BAKMAP_GENV_RVA 0x492d800u   // static SSystemGlobalEnvironment (table: ctor_data)
+#define BAKMAP_GENV_RVA bak_addr_rva(BAK_ID_GENV)   // static SSystemGlobalEnvironment (Steam 15693: 0x492d800)
 #define BAKMAP_GENV_SIZE 0x440u      // measured: memset 0x440 in CSystem ctor (FUN_180a52d9c)
 
 // Member offsets are NOT hardcoded: the DLL scans the LIVE gEnv struct at
@@ -42,23 +43,23 @@
 #define BAKMAP_VT_IRENDERNODE_PHYSICALIZE         33u
 #define BAKMAP_VT_IPHYSICALWORLD_DESTROYPE        19u
 #define BAKMAP_VT_IPHYSICALWORLD_GETENTITIESINBOX 34u
-#define BAKMAP_VT_IPHYSICALWORLD            0x407fc80u
+#define BAKMAP_VT_IPHYSICALWORLD            bak_addr_rva(BAK_ID_VT_IPHYSWORLD)
 
 // renderer debug-draw (certified in the resolve table)
-#define BAKMAP_VT_IRENDERER                 0x3dfc008u
+#define BAKMAP_VT_IRENDERER                 bak_addr_rva(BAK_ID_VT_IRENDERER)
 #define BAKMAP_VT_IRENDERER_GETAUXGEOM      199u
 #define BAKMAP_VT_IRAUXGEOM_SETRENDERFLAGS  1u
 #define BAKMAP_VT_IRAUXGEOM_DRAWLINES       8u
 #define BAKMAP_AUXGEOM_FULLY3D              0x10u
 
-// engine instance vtable bases from the resolve table (steam build) — RVAs
-#define BAKMAP_VT_I3DENGINE           0x40205e8u
-#define BAKMAP_VT_IRENDERNODE         0x401fe70u
-#define BAKMAP_VT_IENTITYSYSTEM       0x4077048u
-#define BAKMAP_VT_IENTITY             0x4072c78u
-#define BAKMAP_VT_ICONSOLE            0x3dcf850u
-#define BAKMAP_VT_ISYSTEM             0x3dc2858u
-#define BAKMAP_VT_ISCRIPTSYSTEM       0x3b8c610u
+// engine instance vtable bases: this store's RVA by address-library id (the Steam 15693 values are in bak_addrlib.h)
+#define BAKMAP_VT_I3DENGINE           bak_addr_rva(BAK_ID_VT_I3DENGINE)
+#define BAKMAP_VT_IRENDERNODE         bak_addr_rva(BAK_ID_VT_IRENDERNODE)
+#define BAKMAP_VT_IENTITYSYSTEM       bak_addr_rva(BAK_ID_VT_IENTITYSYSTEM)
+#define BAKMAP_VT_IENTITY             bak_addr_rva(BAK_ID_VT_IENTITY)
+#define BAKMAP_VT_ICONSOLE            bak_addr_rva(BAK_ID_VT_ICONSOLE)
+#define BAKMAP_VT_ISYSTEM             bak_addr_rva(BAK_ID_VT_ISYSTEM)
+#define BAKMAP_VT_ISCRIPTSYSTEM       bak_addr_rva(BAK_ID_VT_ISCRIPTSYSTEM)
 
 // ---- CONFIRMED member offsets (live process, 2026-10-17 23:05) -------------
 // Measured by the DLL's runtime scan (deref-once against known vtable RVAs);
@@ -95,6 +96,7 @@ static inline void *SafeReadFirstWord(void *p)
 static inline void *GEnvFindMember(char *gEnv, size_t size, uintptr_t whBase, uintptr_t vtableRva)
 {
     uintptr_t want = whBase + vtableRva;
+    if (!vtableRva) return NULL;            // id absent from the address library: nothing can match
     for (size_t off = 0; off + 8 <= size; off += 8) {
         void *obj = *(void **)(gEnv + off);
         if (!obj) continue;
