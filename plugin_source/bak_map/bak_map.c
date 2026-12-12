@@ -82,10 +82,47 @@ static void AddCommand(const char *name, void *pFunc, const char *desc)
 }
 
 // ---- init: locate WHGame.dll + gEnv, scan members by vtable, register ------
+// PR-10 (2026-12-10): say in the mod log WHAT the engine scan could not find. ResolveEngine runs again on every
+// retry (the gEnv members are filled during engine init), so a line is written only when a slot's state CHANGES.
+// A member found on the first look says nothing; a member found after a miss says so once.
+static char g_engLast[8][240];
+static void LogEngineChange(int slot, const char *name, const char *line)   // line NULL = found now
+{
+    char buf[240];
+    if (slot < 0 || slot >= 8) return;
+    if (!line) {
+        if (!g_engLast[slot][0]) return;                   // never reported missing: nothing to correct
+        g_engLast[slot][0] = 0;
+        _snprintf(buf, sizeof(buf), "[bakMap] engine: %s found in gEnv now (reported missing before)", name);
+        buf[sizeof(buf) - 1] = 0;
+        bak_log_line(buf);
+        return;
+    }
+    if (strcmp(g_engLast[slot], line) == 0) return;
+    strncpy(g_engLast[slot], line, sizeof(g_engLast[slot]) - 1);
+    g_engLast[slot][sizeof(g_engLast[slot]) - 1] = 0;
+    bak_log_line(line);
+}
+
+static void LogEngineMember(int slot, const char *name, void *found, unsigned id)
+{
+    char buf[240];
+    uintptr_t rva = bak_addr_rva(id);
+    if (found) { LogEngineChange(slot, name, NULL); return; }
+    if (rva)
+        _snprintf(buf, sizeof(buf), "[bakMap] engine: %s not found in gEnv (vtable id %u = rva 0x%llx)",
+                  name, id, (unsigned long long)rva);
+    else
+        _snprintf(buf, sizeof(buf), "[bakMap] engine: %s not found in gEnv (vtable id %u is not in the address library)",
+                  name, id);
+    buf[sizeof(buf) - 1] = 0;
+    LogEngineChange(slot, name, buf);
+}
+
 static BOOL ResolveEngine(void)
 {
     HMODULE wh = GetModuleHandleW(L"WHGame.dll");
-    if (!wh) return FALSE;
+    if (!wh) { LogEngineChange(5, "WHGame.dll", "[bakMap] engine: WHGame.dll is not loaded in the process yet"); return FALSE; }
     g_whgame_base = (uintptr_t)wh;
     // PR-6: the addresses of this store's build (Steam, GOG, Epic) - read once, the verdict goes to the mod log
     static int addrLogged = 0;
@@ -97,7 +134,14 @@ static BOOL ResolveEngine(void)
         line[sizeof(line) - 1] = 0;
         bak_log_line(line);
     }
-    if (!addrOk || !BAKMAP_GENV_RVA) return FALSE;
+    if (!addrOk || !BAKMAP_GENV_RVA) {
+        char gl[240];
+        _snprintf(gl, sizeof(gl), "[bakMap] engine: gEnv address unknown (address library ok=%d, gEnv id %u = rva 0x%llx)",
+                  addrOk, (unsigned)BAK_ID_GENV, (unsigned long long)BAKMAP_GENV_RVA);
+        gl[sizeof(gl) - 1] = 0;
+        LogEngineChange(6, "gEnv", gl);
+        return FALSE;
+    }
     g_gEnv = (unsigned char *)(g_whgame_base + BAKMAP_GENV_RVA);
 
     // self-calibration: identify members by their vtable pointer (runtime-safe)
@@ -106,6 +150,13 @@ static BOOL ResolveEngine(void)
     g_pEntitySys = GEnvFindMember((char *)g_gEnv, BAKMAP_GENV_SIZE, g_whgame_base, BAKMAP_VT_IENTITYSYSTEM);
     g_pScriptSys = GEnvFindMember((char *)g_gEnv, BAKMAP_GENV_SIZE, g_whgame_base, BAKMAP_VT_ISCRIPTSYSTEM);
     g_pPhysWorld = GEnvFindMember((char *)g_gEnv, BAKMAP_GENV_SIZE, g_whgame_base, BAKMAP_VT_IPHYSICALWORLD);
+    LogEngineMember(0, "IConsole",       g_pConsole,   BAK_ID_VT_ICONSOLE);
+    LogEngineMember(1, "I3DEngine",      g_p3DEngine,  BAK_ID_VT_I3DENGINE);
+    LogEngineMember(2, "IEntitySystem",  g_pEntitySys, BAK_ID_VT_IENTITYSYSTEM);
+    LogEngineMember(3, "IScriptSystem",  g_pScriptSys, BAK_ID_VT_ISCRIPTSYSTEM);
+    LogEngineMember(4, "IPhysicalWorld", g_pPhysWorld, BAK_ID_VT_IPHYSWORLD);
+    LogEngineChange(6, "gEnv", NULL);
+    LogEngineChange(5, "WHGame.dll", NULL);
 
     // diagnostic dump: full live gEnv layout (qwords), tagged with known vtables
 #ifdef BAK_RUNTIME_ONLY

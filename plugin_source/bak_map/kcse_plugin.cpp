@@ -529,13 +529,41 @@ static void RegisterFn(const char* name, const char* params, FunctionFunctor fn)
     g_bakMap->AddFunction(d);
 }
 
+// PR-10 (2026-12-10): the init verdict goes to become_a_knight.log (the public build too), only when it CHANGES
+// (not per call: TryInit runs on every KCSE message and every ~half second until the global is published).
+// `why` is the trigger and is not part of the compared state.
+static void LogInitState(const char* why, const char* state)
+{
+    static char last[300];
+    char line[400];
+    if (strcmp(last, state) == 0) return;
+    strncpy(last, state, sizeof(last) - 1);
+    last[sizeof(last) - 1] = 0;
+    _snprintf(line, sizeof(line), "[bakMap] init (%s): %s", why, state);
+    line[sizeof(line) - 1] = 0;
+    bak_log_line(line);
+}
+
+// the one reason Publish() can return without a global, once per change
+static void LogPublishStop(const char* what)
+{
+    static char last[160];
+    char line[240];
+    if (strcmp(last, what) == 0) return;
+    strncpy(last, what, sizeof(last) - 1);
+    last[sizeof(last) - 1] = 0;
+    _snprintf(line, sizeof(line), "[bakMap] publish: %s - the Lua global bakMap is NOT published", what);
+    line[sizeof(line) - 1] = 0;
+    bak_log_line(line);
+}
+
 static void Publish()
 {
     if (g_bakMap) return;                       // already published
     g_ss = (IScriptSystem*)bak_core_script_system();
-    if (!g_ss) return;
+    if (!g_ss) { LogPublishStop("IScriptSystem is null (the engine scan found no script system)"); return; }
     g_bakMap = g_ss->CreateTable(0, 0);
-    if (!g_bakMap) return;
+    if (!g_bakMap) { LogPublishStop("IScriptSystem::CreateTable returned null"); return; }
 
     RegisterFn("status",  "",                     functor(&LuaStatus));
     RegisterFn("hide",    "sMesh,fX,fY,fZ",       functor(&LuaHide));
@@ -624,12 +652,19 @@ static void TryInit(const char* why)
                                  "bakNPC: show the NPC Director and Schedule Editor window");
             // Palettes remain closed at boot; unlocked only after 'bak_devmode'
         }
+        void* scriptSys = bak_core_script_system();
+        void* eng3d     = bak_core_3d_engine();
         bak_core_note("plugin[%s]: resolve=%d console=%d published=%d script=%p 3d=%p",
-                      why, resolved, console, g_published ? 1 : 0,
-                      bak_core_script_system(), bak_core_3d_engine());
+                      why, resolved, console, g_published ? 1 : 0, scriptSys, eng3d);
+        char state[200];
+        _snprintf(state, sizeof(state), "resolve=%d console=%d script=%s 3d=%s published=%d",
+                  resolved, console, scriptSys ? "found" : "MISSING", eng3d ? "found" : "MISSING", g_published ? 1 : 0);
+        state[sizeof(state) - 1] = 0;
+        LogInitState(why, state);
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         bak_core_note("plugin[%s]: SEH exception during init (offsets stale?)", why);
+        LogInitState(why, "SEH exception during init (offsets stale? a hook on the engine?)");
     }
 }
 
