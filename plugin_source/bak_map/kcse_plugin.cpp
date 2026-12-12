@@ -751,6 +751,9 @@ KCSE_PLUGIN_LOAD(kcse)
     msg->RegisterListener([](KCSE::Message* m) {
         switch (m->type) {
         case KCSE::IMessagingInterface::kMessage_PreDataLoaded:
+            // every KCSE plugin is loaded now: the mod log's header ran while bakMap loaded, before the
+            // frameworks in folders sorting after become_a_knight (soundframework) - confirm their state (PR-19)
+            bak_log_recheck();
             // game data loads after this: publish now, and keep retrying per frame
             TryInit("predata");
             if (!g_taskQueued) {

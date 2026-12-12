@@ -125,17 +125,52 @@ static void ModVersion(char* out, size_t n)
     out[b - a] = 0;
 }
 
-// which build of a framework is loaded: the KCSE plugin DLL, the ASI build, or none
-static const char* FrameworkState(const char* base)
+// <dll> as a KCSE plugin file on disk: <root>\Mods\<any folder>\KCSE\Plugins\<dll>, else <root>\KCSE\Plugins\<dll>.
+// where = the folder relative to the game folder ("Mods\soundframework\KCSE\Plugins").
+static bool FindPluginFile(const char* dll, char* where, size_t n)
 {
-    char dll[96], asi[96];
+    char pat[MAX_PATH], p[MAX_PATH];
+    _snprintf(pat, sizeof(pat), "%s\\Mods\\*", g_root); pat[sizeof(pat) - 1] = 0;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
+            _snprintf(p, sizeof(p), "%s\\Mods\\%s\\KCSE\\Plugins\\%s", g_root, fd.cFileName, dll); p[sizeof(p) - 1] = 0;
+            if (FileExists(p)) {
+                _snprintf(where, n, "Mods\\%s\\KCSE\\Plugins", fd.cFileName); where[n - 1] = 0;
+                FindClose(h);
+                return true;
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    _snprintf(p, sizeof(p), "%s\\KCSE\\Plugins\\%s", g_root, dll); p[sizeof(p) - 1] = 0;
+    if (FileExists(p)) { _snprintf(where, n, "KCSE\\Plugins"); where[n - 1] = 0; return true; }
+    return false;
+}
+
+// which build of a framework is loaded: the KCSE plugin DLL, the ASI build, or none.
+// KCSE loads the plugins in mod-folder order (KCSE.log 2026-12-10: animation_framework, become_a_knight, ...,
+// soundframework) and the header is written while bakMap itself loads, so a framework whose folder sorts after
+// become_a_knight is not in the process yet (PR-19: "Sound Framework NOT loaded" although it loaded 0.3 s later).
+// final = false (the header): such a plugin is reported from its file on disk; final = true (the re-check line,
+// written at PreDataLoaded when KCSE has loaded every plugin): the module decides.
+static void FrameworkState(const char* base, bool final, char* out, size_t n)
+{
+    char dll[96], asi[96], where[MAX_PATH];
     _snprintf(dll, sizeof(dll), "%s.dll", base);
     _snprintf(asi, sizeof(asi), "%s.asi", base);
     bool d = GetModuleHandleA(dll) != nullptr, a = GetModuleHandleA(asi) != nullptr;
-    if (d && a) return "BOTH the KCSE and the ASI build are loaded - remove the ASI build";
-    if (d) return "loaded (KCSE build)";
-    if (a) return "loaded (ASI build - the mod needs the KCSE build)";
-    return "NOT loaded";
+    if (d && a) _snprintf(out, n, "BOTH the KCSE and the ASI build are loaded - remove the ASI build");
+    else if (d) _snprintf(out, n, "loaded (KCSE build)");
+    else if (a) _snprintf(out, n, "loaded (ASI build - the mod needs the KCSE build)");
+    else if (FindPluginFile(dll, where, sizeof(where)))
+        _snprintf(out, n, final ? "NOT loaded - %s\\%s is installed but KCSE did not load it (see KCSE\\logs\\KCSE.log)"
+                                : "installed (KCSE build, %s\\%s) - KCSE loads it after this mod, see the re-check line",
+                  where, dll);
+    else _snprintf(out, n, "NOT loaded");
+    out[n - 1] = 0;
 }
 
 static int CountFiles(const char* dir)
@@ -198,8 +233,11 @@ static void Header()
                                  match ? "one is for this game build" : "NONE for this game build (update the Address Library)");
     else _snprintf(b, sizeof(b), "  Address Library      %d file(s) in KCSE\\addresslib", n);
     Raw(b);
-    _snprintf(b, sizeof(b), "  Sound Framework      %s", FrameworkState("KCD2_SoundFramework")); Raw(b);
-    _snprintf(b, sizeof(b), "  Animation Framework  %s", FrameworkState("KCD2_AnimationFramework")); Raw(b);
+    char st[2 * MAX_PATH];
+    FrameworkState("KCD2_SoundFramework", false, st, sizeof(st));
+    _snprintf(b, sizeof(b), "  Sound Framework      %s", st); Raw(b);
+    FrameworkState("KCD2_AnimationFramework", false, st, sizeof(st));
+    _snprintf(b, sizeof(b), "  Animation Framework  %s", st); Raw(b);
     Raw("lines: [time] mod line  |  [time] [game] a line of kcd.log (build, mods, save loads, errors)");
     Raw("================================================================================");
 }
@@ -343,9 +381,28 @@ extern "C" int bak_log_line(const char* s)
 
 extern "C" void bak_log_tick()
 {
-    if (!g_f) return;                     // opened by the first mod line (all KCSE plugins are loaded by then)
+    if (!g_f) return;                     // opened by the first mod line (during bakMap's own load: see bak_log_recheck)
     Lock();
     TailKcd(false);
+    Unlock();
+}
+
+// once, at KCSE's PreDataLoaded (every KCSE plugin is loaded by then): the frameworks' state from the loaded modules
+extern "C" void bak_log_recheck()
+{
+    static bool done = false;
+    Lock();
+    if (!done && OpenLog()) {
+        done = true;
+        char s[2 * MAX_PATH], a[2 * MAX_PATH], b[5 * MAX_PATH];
+        FrameworkState("KCD2_SoundFramework", true, s, sizeof(s));
+        FrameworkState("KCD2_AnimationFramework", true, a, sizeof(a));
+        _snprintf(b, sizeof(b), "requirements re-check (all KCSE plugins loaded): Sound Framework %s | Animation Framework %s", s, a);
+        b[sizeof(b) - 1] = 0;
+        TailKcd(false);
+        Line("", b);
+        fflush(g_f);
+    }
     Unlock();
 }
 
